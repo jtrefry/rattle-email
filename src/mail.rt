@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+
+//! Sending, and a test that sends nothing.
+
+use std::fmt;
+use std::io;
+
+use base::Mutex;
+
+use crate::message::Message;
+
+ghost { from Rattle.std.specs.Fmt use message };
+
+/// One way to send. Implement it for a new one.
+pub trait Sender {
+    /// Hand `message` over. `Ok` means that somebody else has it now, and will
+    /// try to deliver it.
+    fn send(&self, message: &Message) -> Result<(), NotSent>;
+}
+
+/// Why a message was not handed over. The text is often the mail program's own
+/// answer, which may name the address, so mind who reads your log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotSent {
+    /// Try again later: nobody answered, or they were too busy. If the
+    /// connection broke at the very end, they may have the message already.
+    Later(String),
+    /// Another try will not help: they refuse the message, or an address.
+    Never(String),
+}
+
+impl fmt::Display for NotSent {
+    // Printing one cannot panic, so a proved app may use it in `format!`.
+    ghost shows = { λ _. Some message };
+
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NotSent::Later(why) => write!(out, "the message was not sent, try again later: {why}"),
+            NotSent::Never(why) => write!(out, "the message was refused: {why}"),
+        }
+    }
+}
+
+impl From<io::Error> for NotSent {
+    fn from(error: io::Error) -> NotSent {
+        NotSent::Later(format!("{error}"))
+    }
+}
+
+/// Sends messages through `S`, or keeps them in memory in a test.
+pub struct Mail<S>(Way<S>);
+
+enum Way<S> {
+    Real(S),
+    Memory(Mutex<Vec<Message>>),
+}
+
+impl<S: Sender> Mail<S> {
+    /// Send through `sender`.
+    pub fn new(sender: S) -> Mail<S> {
+        Mail(Way::Real(sender))
+    }
+
+    /// Send nothing, and keep every message, to test an app that uses `S`.
+    pub fn memory() -> Mail<S> {
+        Mail(Way::Memory(Mutex::new(Vec::new())))
+    }
+
+    /// Hand `message` over. This waits for the answer, so in a request do it
+    /// in a job of `rattle-jobs`, which also tries again.
+    pub fn send(&self, message: &Message) -> Result<(), NotSent> {
+        match &self.0 {
+            Way::Real(sender) => sender.send(message),
+            Way::Memory(sent) => {
+                sent.lock().push(message.clone());
+                Ok(())
+            }
+        }
+    }
+
+    /// What was sent, if this is [`Mail::memory`].
+    pub fn sent(&self) -> Vec<Message> {
+        match &self.0 {
+            Way::Real(_) => Vec::new(),
+            Way::Memory(sent) => sent.lock().clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::address::Address;
+    use crate::relay::Relay;
+
+    #[test]
+    fn a_test_can_read_what_was_sent() {
+        let mail: Mail<Relay> = Mail::memory();
+        let ana = Address::new("ana@example.com").unwrap();
+        let message = Message::new(ana.clone(), ana, "Hello", "Hi").unwrap();
+        mail.send(&message).unwrap();
+        assert_eq!(mail.sent(), [message]);
+    }
+}

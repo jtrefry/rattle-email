@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: MIT
+
+//! A mail program that passes messages on, over SMTP.
+
+use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::time::Duration;
+
+use base::Moment;
+
+use crate::mail::{NotSent, Sender};
+use crate::message::Message;
+
+/// A mail program that takes messages and delivers them, such as Postfix.
+#[derive(Clone, Debug)]
+pub struct Relay {
+    address: SocketAddr,
+    within: Duration,
+}
+
+/// The most that one answer may be.
+const MOST: usize = 16 * 1024;
+
+impl Relay {
+    /// The mail program on this machine, on `port`. That is 25 for Postfix,
+    /// and 1025 for Mailpit, which shows messages and delivers none.
+    pub fn here(port: u16) -> Relay {
+        Relay::unencrypted(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
+    }
+
+    /// A mail program on another machine. **Everybody on the way can read the
+    /// messages,** since Rattle has no TLS. So it must be on a private network
+    /// that you trust.
+    pub fn unencrypted(address: SocketAddr) -> Relay {
+        Relay { address, within: Duration::from_secs(30) }
+    }
+
+    /// The most time that sending one message may take. It is 30 seconds if
+    /// you do not say.
+    pub fn within(mut self, limit: Duration) -> Relay {
+        self.within = limit;
+        self
+    }
+}
+
+impl Sender for Relay {
+    fn send(&self, message: &Message) -> Result<(), NotSent> {
+        let mime = message.to_mime()?;
+        let stream = TcpStream::connect_timeout(&self.address, self.within)?;
+        let mut talk = Talk { stream, until: Moment::now().after(self.within) };
+        talk.hear(220)?;
+        talk.say("EHLO [127.0.0.1]\r\n", 250)?;
+        talk.say(&format!("MAIL FROM:<{}>\r\n", message.sender().email()), 250)?;
+        // If one address is refused, nobody gets the message.
+        for to in message.recipients() {
+            talk.say(&format!("RCPT TO:<{}>\r\n", to.email()), 250)?;
+        }
+        talk.say("DATA\r\n", 354)?;
+        // No line of `to_mime` starts with a dot, so none needs another.
+        talk.say(&format!("{mime}.\r\n"), 250)?;
+        // They have it. Whatever happens now changes nothing.
+        let _ = talk.stream.write_all(b"QUIT\r\n");
+        Ok(())
+    }
+}
+
+struct Talk {
+    stream: TcpStream,
+    until: Moment,
+}
+
+impl Talk {
+    /// The time that is left.
+    fn left(&self) -> io::Result<Duration> {
+        let left = self.until.since(Moment::now());
+        if left < Duration::from_millis(1) {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the mail program took too long"));
+        }
+        Ok(left)
+    }
+
+    fn say(&mut self, line: &str, expected: u16) -> Result<(), NotSent> {
+        self.stream.set_write_timeout(Some(self.left()?))?;
+        self.stream.write_all(line.as_bytes())?;
+        self.hear(expected)
+    }
+
+    /// Read one answer, and check that it starts with `expected`.
+    fn hear(&mut self, expected: u16) -> Result<(), NotSent> {
+        let mut heard: Vec<u8> = Vec::new();
+        let mut room = [0u8; 1024];
+        loop {
+            self.stream.set_read_timeout(Some(self.left()?))?;
+            let count = self.stream.read(&mut room)?;
+            if count == 0 {
+                return Err(NotSent::Later("the mail program hung up".to_string()));
+            }
+            heard.extend_from_slice(room.get(..count).unwrap_or(&[]));
+            if let Some((code, line)) = answer(&heard) {
+                return match code {
+                    _ if code == expected => Ok(()),
+                    500..=599 => Err(NotSent::Never(line)),
+                    _ => Err(NotSent::Later(line)),
+                };
+            }
+            if heard.len() > MOST {
+                return Err(NotSent::Later("the mail program does not speak SMTP".to_string()));
+            }
+        }
+    }
+}
+
+/// The number and the last line of an answer, once all of it is there. Every
+/// line but the last has a `-` after the number.
+fn answer(heard: &[u8]) -> Option<(u16, String)> {
+    let lines = heard.strip_suffix(b"\n")?;
+    let line = lines.rsplit(|byte| *byte == b'\n').next()?;
+    if line.get(3) == Some(&b'-') {
+        return None;
+    }
+    // It goes to a log, so nothing in it may start a new line there.
+    let shown: String = String::from_utf8_lossy(line).chars().filter(|c| !c.is_control()).take(300).collect();
+    let code = shown.get(..3).and_then(|code| code.parse::<u16>().ok()).unwrap_or(0);
+    Some((code, shown))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::address::Address;
+    use std::net::TcpListener;
+    use std::thread;
+
+    /// A mail program that gives these answers, one for each thing it hears,
+    /// and then says what it heard.
+    fn program(answers: &'static [&'static str]) -> (Relay, thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let relay = Relay::here(listener.local_addr().unwrap().port()).within(Duration::from_millis(500));
+        let program = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut heard = String::new();
+            for text in answers {
+                stream.write_all(text.as_bytes()).unwrap();
+                let end = if text.starts_with("354") { "\r\n.\r\n" } else { "\r\n" };
+                let mut new = String::new();
+                while !new.ends_with(end) {
+                    let mut room = [0u8; 4096];
+                    match stream.read(&mut room) {
+                        Ok(count) if count > 0 => new.push_str(std::str::from_utf8(&room[..count]).unwrap()),
+                        _ => return heard,
+                    }
+                }
+                heard.push_str(&new);
+            }
+            heard
+        });
+        (relay, program)
+    }
+
+    fn message() -> Message {
+        let address = |email: &str| Address::new(email).unwrap();
+        Message::new(address("shop@example.com"), address("ana@example.com"), "Hello", "..").unwrap().bcc(address("ben@example.com"))
+    }
+
+    const HELLO: &str = "250-mail.example.com\r\n250-SIZE 10240000\r\n250 8BITMIME\r\n";
+
+    #[test]
+    fn a_message_is_handed_over() {
+        let (relay, program) =
+            program(&["220 ready\r\n", HELLO, "250 ok\r\n", "250 ok\r\n", "250 ok\r\n", "354 go\r\n", "250 queued\r\n"]);
+        relay.send(&message()).unwrap();
+        let heard = program.join().unwrap();
+        let start = "EHLO [127.0.0.1]\r\nMAIL FROM:<shop@example.com>\r\nRCPT TO:<ana@example.com>\r\nRCPT TO:<ben@example.com>\r\nDATA\r\nDate: ";
+        assert!(heard.starts_with(start), "{heard}");
+        assert!(heard.ends_with("\r\nLi4=\r\n.\r\nQUIT\r\n"), "{heard}");
+    }
+
+    #[test]
+    fn a_refusal_says_whether_to_try_again() {
+        let refused: [(&'static [&'static str], NotSent); 5] = [
+            (&["220 ready\r\n", HELLO, "250 ok\r\n", "550 no such\x1b[31m person\r\n"], NotSent::Never("550 no such[31m person".to_string())),
+            (&["220 ready\r\n", HELLO, "250 ok\r\n", "250 ok\r\n", "451-wait\r\n451 try later\r\n"], NotSent::Later("451 try later".to_string())),
+            (&["220 ready\r\n", HELLO, "250 ok\r\n", "250 ok\r\n", "250 ok\r\n", "354 go\r\n", "554 spam\r\n"], NotSent::Never("554 spam".to_string())),
+            (&["421 too busy\r\n"], NotSent::Later("421 too busy".to_string())),
+            (&["HTTP/1.1 400 Bad Request\r\n"], NotSent::Later("HTTP/1.1 400 Bad Request".to_string())),
+        ];
+        for (answers, expected) in refused {
+            let (relay, program) = program(answers);
+            assert_eq!(relay.send(&message()).unwrap_err(), expected);
+            let heard = program.join().unwrap();
+            assert!(answers.len() == 7 || !heard.contains("Subject"), "nobody gets it: {heard}");
+        }
+    }
+
+    #[test]
+    fn nobody_waits_for_ever() {
+        let begun = Moment::now();
+        // Nobody listens. It hangs up. It never ends its answer. It never answers.
+        let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        assert!(matches!(Relay::here(free).send(&message()), Err(NotSent::Later(_))));
+        assert!(matches!(program(&[]).0.send(&message()), Err(NotSent::Later(_))));
+        assert!(matches!(program(&["220-and\r\n"]).0.send(&message()), Err(NotSent::Later(_))));
+        assert!(matches!(program(&["220 ready\r\n", ""]).0.send(&message()), Err(NotSent::Later(_))));
+        assert!(begun.elapsed() < Duration::from_secs(5));
+    }
+}
