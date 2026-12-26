@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="docs/brand/banner.jpg" width="100%" alt="rattle-email: Send email from your app, with every value checked. The picture is of Petalfall, a pink rattlesnake under cherry blossoms.">
+  <img src="docs/brand/banner.jpg" width="100%" alt="rattle-framework-email: Send email from your app, with every value checked. The picture is of Petalfall, a pink rattlesnake under cherry blossoms.">
 </p>
 
-<h1 align="center">rattle-email</h1>
+<h1 align="center">rattle-framework-email</h1>
 
 <p align="center">
   <b>Sends email from your <a href="https://github.com/anthropics/rattle">Rattle</a> app, through a mail program such as Postfix.</b>
 </p>
 
 <p align="center">
-  <a href="https://github.com/jtrefry/rattle-email/actions/workflows/test.yml"><img src="https://github.com/jtrefry/rattle-email/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
+  <a href="https://github.com/jtrefry/rattle-framework-email/actions/workflows/test.yml"><img src="https://github.com/jtrefry/rattle-framework-email/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/never_panics-proved-12a071" alt="Never panics: proved">
   <img src="https://img.shields.io/badge/status-research_preview-orange" alt="Status: research preview">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
@@ -23,7 +23,7 @@
 
 You create a message with a sender, a recipient, a subject and a body. The library checks each part, and then hands the message to a mail program, such as Postfix, that runs on the same server. The mail program delivers it.
 
-**Building an app?** Start with a framework: [rattle-web](https://github.com/jtrefry/rattle-web) for websites, or [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api) for JSON APIs. You can add this library to either one.
+**Building an app?** Start with a framework: [rattle-framework-web](https://github.com/jtrefry/rattle-framework-web) for websites, or [rattle-framework-api](https://github.com/jtrefry/rattle-framework-api) for JSON APIs. You can add this library to either one.
 
 ## Why it is built this way
 
@@ -84,7 +84,7 @@ CI builds this program on every change, and the compiler proves that it cannot p
 |---|---|
 | `Address::new(email)`, `.named(name)` | Checks an email address. If it is not valid, the error is one you can show to the person who typed it |
 | `Message::new(from, to, subject, text)` | Creates a message in plain text |
-| `.html(html)` | Adds an HTML version, built with [rattle-html](https://github.com/jtrefry/rattle-html), which escapes the values you put in it |
+| `.html(html)` | Adds an HTML version, built with [rattle-framework-html](https://github.com/jtrefry/rattle-framework-html), which escapes the values you put in it |
 | `.also_to`, `.cc`, `.bcc`, `.reply_to` | Adds more recipients, or another address for replies. Nobody can see who is in `bcc` |
 | `Mail::new(Relay::here(port))` | Sends messages through the mail program on this server |
 | `Mail::memory()`, `mail.sent()` | For your tests: keeps the messages in memory instead of sending them, so that you can check them |
@@ -125,7 +125,7 @@ In a handler that returns `Result<_, HttpError>`, write `welcome(&app.mail, &ema
 
 ## Send emails in the background
 
-Sending can take a while, so do not make a visitor wait for it. Add a job with [rattle-jobs](https://github.com/jtrefry/rattle-jobs) and let a worker send the message. If sending returns `NotSent::Later`, try the job again later. If it returns `NotSent::Never`, give up on it.
+Sending can take a while, so do not make a visitor wait for it. Add a job with [rattle-framework-jobs](https://github.com/jtrefry/rattle-framework-jobs) and let a worker send the message. If sending returns `NotSent::Later`, try the job again later. If it returns `NotSent::Never`, give up on it.
 
 In rare cases an email is sent twice. This can happen when the connection breaks right after the mail program accepted the message.
 
@@ -147,11 +147,11 @@ If you set up your app by hand, add this to `MODULE.bazel`, and add `@rattle_fra
 bazel_dep(name = "rattle_framework_email")
 local_path_override(
     module_name = "rattle_framework_email",
-    path = "../rattle-email",
+    path = "../rattle-framework-email",
 )
 ```
 
-Rattle does not have a package registry yet, so your app has to list the folder of every library it uses. Add entries for `rattle-base` and `rattle-html` in the same way.
+Rattle does not have a package registry yet, so your app has to list the folder of every library it uses. Add entries for `rattle-framework-base` and `rattle-framework-html` in the same way.
 
 ## See it in a real game
 
@@ -165,7 +165,7 @@ Rattle does not have a package registry yet, so your app has to list the folder 
 - **Know what the proof covers.** The compiler proves that this library is memory safe and can never panic. It does not prove that the library does the right thing. We use tests for that. [Rattle's threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) explains what the proofs assume.
 - **Running out of memory** still stops the program.
 - **A valid address may not belong to the person who typed it.** Send a confirmation link, and wait until someone opens it.
-- **A contact form can be abused to send email to strangers.** Limit how often it can be used, for example with [rattle-rate-limit](https://github.com/jtrefry/rattle-rate-limit).
+- **A contact form can be abused to send email to strangers.** Limit how often it can be used, for example with [rattle-framework-rate-limit](https://github.com/jtrefry/rattle-framework-rate-limit).
 
 ## More
 

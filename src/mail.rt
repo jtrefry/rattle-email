@@ -76,7 +76,7 @@ impl<S: Sender> Mail<S> {
     }
 
     /// Hand `message` over. This waits for the answer, so in a request do it
-    /// in a job of `rattle-jobs`, which also tries again.
+    /// in a job of `rattle-framework-jobs`, which also tries again.
     pub fn send(&self, message: &Message) -> Result<(), NotSent> {
         match &self.0 {
             Way::Real(sender) => sender.send(message),
