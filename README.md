@@ -104,6 +104,25 @@ Use an email service rather than sending directly from your server. Messages fro
 
 If the mail program runs on a different machine, use `Relay::unencrypted(address)`. The messages are then sent without encryption, so only do this on a private network.
 
+## Use it in a web app
+
+Keep one `Mail` in your app, and send each kind of message from its own function. If an address is not valid, the visitor gets the status `400`. If the message cannot be sent, the visitor gets `500`, and the reason is written to the log.
+
+```rust
+struct App {
+    mail: Arc<Mail<Relay>>,
+}
+
+fn welcome(mail: &Mail<Relay>, email: &str) -> io::Result<()> {
+    let shop = Address::new("shop@example.com")?;
+    let text = "Your account is ready.\n";
+    mail.send(&Message::new(shop, Address::new(email)?, "Welcome", text)?)?;
+    Ok(())
+}
+```
+
+In a handler that returns `Result<_, HttpError>`, write `welcome(&app.mail, &email)?`. In your tests, create the app with `Mail::memory()`, and look at `mail.sent()` afterwards.
+
 ## Send emails in the background
 
 Sending can take a while, so do not make a visitor wait for it. Add a job with [rattle-jobs](https://github.com/jtrefry/rattle-jobs) and let a worker send the message. If sending returns `NotSent::Later`, try the job again later. If it returns `NotSent::Never`, give up on it.

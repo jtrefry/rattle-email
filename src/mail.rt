@@ -49,6 +49,13 @@ impl From<io::Error> for NotSent {
     }
 }
 
+/// So that a function that returns `io::Result` can send a message with `?`.
+impl From<NotSent> for io::Error {
+    fn from(error: NotSent) -> io::Error {
+        io::Error::new(io::ErrorKind::Other, format!("{error}"))
+    }
+}
+
 /// Sends messages through `S`, or keeps them in memory in a test.
 pub struct Mail<S>(Way<S>);
 
@@ -102,5 +109,21 @@ mod tests {
         let message = Message::new(ana.clone(), ana, "Hello", "Hi").unwrap();
         mail.send(&message).unwrap();
         assert_eq!(mail.sent(), [message]);
+    }
+
+    #[test]
+    fn a_function_that_returns_an_io_result_can_send() {
+        fn welcome(mail: &Mail<Relay>, email: &str) -> io::Result<()> {
+            let shop = Address::new("shop@example.com")?;
+            mail.send(&Message::new(shop, Address::new(email)?, "Welcome", "Hi")?)?;
+            Ok(())
+        }
+        let mail = Mail::memory();
+        welcome(&mail, "ana@example.com").unwrap();
+        assert_eq!(mail.sent().len(), 1);
+        assert_eq!(welcome(&mail, "nobody").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        let error = io::Error::from(NotSent::Never("no such mailbox".to_string()));
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert_eq!(format!("{error}"), "the message was refused: no such mailbox");
     }
 }
