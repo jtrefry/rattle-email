@@ -15,8 +15,8 @@ rattle_library(
     ],
     deps = [
         "@rattle//library/std",
-        "@rattle_base//:base",
-        "@rattle_html//:html",
+        "@rattle_framework_base//:base",
+        "@rattle_framework_html//:html",
     ],
 )
 
@@ -38,7 +38,7 @@ rattle_binary(
     deps = [
         ":email",
         "@rattle//library/std",
-        "@rattle_base//:base",
-        "@rattle_html//:html",
+        "@rattle_framework_base//:base",
+        "@rattle_framework_html//:html",
     ],
 )

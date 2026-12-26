@@ -141,12 +141,12 @@ python3 libs/rattle-framework/scripts/app.py add email
 
 It also adds any other libraries that this one needs.
 
-If you set up your app by hand, add this to `MODULE.bazel`, and add `@rattle_email//:email` to the `deps` in `BUILD.bazel`:
+If you set up your app by hand, add this to `MODULE.bazel`, and add `@rattle_framework_email//:email` to the `deps` in `BUILD.bazel`:
 
 ```
-bazel_dep(name = "rattle_email")
+bazel_dep(name = "rattle_framework_email")
 local_path_override(
-    module_name = "rattle_email",
+    module_name = "rattle_framework_email",
     path = "../rattle-email",
 )
 ```
