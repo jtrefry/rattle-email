@@ -2,7 +2,9 @@
 
 - **Before you change anything, read the [framework goals](https://github.com/jtrefry/rattle-framework/blob/main/docs/goals.md) and [how the libraries fit together](https://github.com/jtrefry/rattle-framework/blob/main/docs/dependencies.md).** If a change works against them, stop and raise it.
 - Follow the [rules for every library](https://github.com/jtrefry/rattle-framework/blob/main/AGENTS.md).
-- This library is planned. Its place in the order of work, and its design, are in [the plan](https://github.com/jtrefry/rattle-framework/blob/main/docs/plan.md).
 - Its one job: build an email message, and hand it to a mail program on the same machine. Anything else belongs in another library.
-- It may be built on `rattle-html`, `rattle-base`, and nothing else.
-- When the first code lands, update `README.md`, and [the features](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md) in `rattle-framework`.
+- It may be built on `rattle-html`, `rattle-base`, and nothing else. A provider such as Postmark becomes a library of its own that implements `Sender`, once there is TLS.
+- Whatever comes from outside is checked in `Address` and `Message::new`, and nowhere later. `to_mime` writes only what cannot start a new line or a new header: plain ASCII, or base64.
+- Never put an address or a message into an error or a log ourselves. A mail program's own answer may name an address, and `NotSent` says so.
+- `scripts/check_mime.py bazel-bin/receipt` reads the example's message with Python's parser. Run it when you change `src/message.rt` or `src/relay.rt`.
+- A change is done when `bazel test //...` passes on Linux.

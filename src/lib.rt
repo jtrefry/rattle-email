@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT
+
+//! Email: build a [`Message`], and give it to a mail program to send on.
+//!
+//! An [`Address`] and a subject are checked when they are made, so a value
+//! from a stranger cannot add a recipient or a header. The body is text, with
+//! an [`Html`](html::Html) version if you like, which escapes what you put in.
+//!
+//! [`Mail`] sends it through a [`Sender`]. [`Relay`] is the one here: a mail
+//! program on this machine, such as Postfix.
+//!
+//! The whole library is proved not to panic.
+
+#![dialect(Rust)]
+#![never_panics]
+
+mod address;
+mod date;
+mod mail;
+mod message;
+mod relay;
+
+pub use address::{Address, Invalid};
+pub use mail::{Mail, NotSent, Sender};
+pub use message::Message;
+pub use relay::Relay;

@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: MIT
+
+//! A message, and how it is written down.
+
+use std::io;
+use std::time::Duration;
+
+use base::{base64, hex, random_bytes, unix_time};
+use html::Html;
+
+use crate::address::{one_line, Address, Invalid};
+use crate::date::date;
+
+/// An email that is ready to be sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    from: Address,
+    to: Vec<Address>,
+    cc: Vec<Address>,
+    bcc: Vec<Address>,
+    reply_to: Option<Address>,
+    subject: String,
+    text: String,
+    html: Option<Html>,
+}
+
+/// Separates the two versions of the body. Both are in base64, which has no
+/// `_`, so neither can contain it.
+const BOUNDARY: &str = "=_the_next_part";
+
+impl Message {
+    /// A message in plain text. Everybody can read that, so it is always
+    /// there, also beside [`Message::html`].
+    ///
+    /// The subject is refused if it has a line break in it.
+    pub fn new(from: Address, to: Address, subject: &str, text: &str) -> Result<Message, Invalid> {
+        Ok(Message {
+            from,
+            to: vec![to],
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            reply_to: None,
+            subject: one_line(subject, "a subject is one line, of at most 500 bytes")?,
+            text: text.to_string(),
+            html: None,
+        })
+    }
+
+    /// The same words with markup, for mail programs that show it. Write the
+    /// styles into `style` attributes: many drop everything else.
+    pub fn html(mut self, html: Html) -> Message {
+        self.html = Some(html);
+        self
+    }
+
+    /// One more person that it is for. Everybody sees everybody in `to` and
+    /// `cc`, so send customers a message each.
+    pub fn also_to(mut self, to: Address) -> Message {
+        self.to.push(to);
+        self
+    }
+
+    /// Somebody who gets a copy, and whom everybody sees.
+    pub fn cc(mut self, to: Address) -> Message {
+        self.cc.push(to);
+        self
+    }
+
+    /// Somebody who gets a copy that nobody else knows of.
+    pub fn bcc(mut self, to: Address) -> Message {
+        self.bcc.push(to);
+        self
+    }
+
+    /// Where an answer goes, if not to the sender.
+    pub fn reply_to(mut self, to: Address) -> Message {
+        self.reply_to = Some(to);
+        self
+    }
+
+    /// Who it is from.
+    pub fn sender(&self) -> &Address {
+        &self.from
+    }
+
+    /// Everybody who gets it.
+    pub fn recipients(&self) -> Vec<&Address> {
+        self.to.iter().chain(&self.cc).chain(&self.bcc).collect()
+    }
+
+    /// What it is about.
+    pub fn subject(&self) -> &str {
+        &self.subject
+    }
+
+    /// The body in plain text.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The body with markup, if it has one.
+    pub fn markup(&self) -> Option<&Html> {
+        self.html.as_ref()
+    }
+
+    /// The message as mail programs pass it on, for a [`Sender`](crate::Sender).
+    /// Those in `bcc` are not in it: the sender must read
+    /// [`Message::recipients`]. It is plain ASCII, no line is longer than 600
+    /// bytes, and none starts with a dot.
+    pub fn to_mime(&self) -> io::Result<String> {
+        Ok(self.written(unix_time(), &hex::encode(&random_bytes::<16>()?)))
+    }
+
+    fn written(&self, at: Duration, id: &str) -> String {
+        let mut out = format!("Date: {}\r\nMessage-ID: <{id}@{}>\r\n", date(at.as_secs()), self.from.domain());
+        header(&mut out, "From", &listed(std::slice::from_ref(&self.from)));
+        header(&mut out, "To", &listed(&self.to));
+        if !self.cc.is_empty() {
+            header(&mut out, "Cc", &listed(&self.cc));
+        }
+        if let Some(address) = &self.reply_to {
+            header(&mut out, "Reply-To", &listed(std::slice::from_ref(address)));
+        }
+        header(&mut out, "Subject", &worded(&self.subject));
+        out.push_str("MIME-Version: 1.0\r\n");
+        let Some(html) = &self.html else {
+            body(&mut out, "plain", &self.text);
+            return out;
+        };
+        out.push_str(&format!("Content-Type: multipart/alternative; boundary=\"{BOUNDARY}\"\r\n\r\n"));
+        // The last one is the one that a mail program shows if it can.
+        for (kind, text) in [("plain", self.text.as_str()), ("html", html.as_str())] {
+            out.push_str(&format!("--{BOUNDARY}\r\n"));
+            body(&mut out, kind, text);
+        }
+        out.push_str(&format!("--{BOUNDARY}--\r\n"));
+        out
+    }
+}
+
+fn header(out: &mut String, name: &str, value: &str) {
+    out.push_str(&format!("{name}: {value}\r\n"));
+}
+
+/// Whether `text` can stand in a header as it is.
+fn is_plain(text: &str) -> bool {
+    text.len() <= 60 && !text.contains("=?") && text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+}
+
+/// `text` for a header. If it cannot stand there as it is, it is cut into
+/// pieces of 30 bytes, each in base64 on a line of its own.
+fn worded(text: &str) -> String {
+    if is_plain(text) && text.trim() == text {
+        return text.to_string();
+    }
+    let mut words: Vec<String> = Vec::new();
+    let mut piece = String::new();
+    for c in text.chars() {
+        if piece.len().saturating_add(c.len_utf8()) > 30 {
+            words.push(encoded(&piece));
+            piece.clear();
+        }
+        piece.push(c);
+    }
+    words.push(encoded(&piece));
+    words.join("\r\n ")
+}
+
+fn encoded(piece: &str) -> String {
+    format!("=?utf-8?B?{}?=", base64::encode(piece.as_bytes()))
+}
+
+fn listed(addresses: &[Address]) -> String {
+    let all: Vec<String> = addresses.iter().map(shown).collect();
+    all.join(",\r\n ")
+}
+
+fn shown(address: &Address) -> String {
+    let (name, email) = (address.name(), address.email());
+    if name.is_empty() {
+        return email.to_string();
+    }
+    if is_plain(name) && !name.contains(['"', '\\']) {
+        return format!("\"{name}\"\r\n <{email}>");
+    }
+    format!("{}\r\n <{email}>", worded(name))
+}
+
+/// One version of the body: its headers, and its text in base64.
+fn body(out: &mut String, kind: &str, text: &str) {
+    out.push_str(&format!("Content-Type: text/{kind}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"));
+    // A line of text ends with both characters in an email.
+    let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    let mut width = 0u32;
+    for c in base64::encode(text.as_bytes()).chars() {
+        if width >= 76 {
+            out.push_str("\r\n");
+            width = 0;
+        }
+        out.push(c);
+        width = width.saturating_add(1);
+    }
+    out.push_str("\r\n");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn address(email: &str, name: &str) -> Address {
+        Address::new(email).unwrap().named(name).unwrap()
+    }
+
+    fn message(subject: &str, text: &str) -> Message {
+        Message::new(address("shop@example.com", "The Shop"), address("ana@example.com", ""), subject, text).unwrap()
+    }
+
+    fn written(message: &Message) -> String {
+        message.written(Duration::from_secs(1_798_299_981), "7")
+    }
+
+    #[test]
+    fn a_plain_message() {
+        assert_eq!(
+            written(&message("Hello", "Hi Ana,\nit works.\n")),
+            "Date: Sat, 26 Dec 2026 15:46:21 +0000\r\nMessage-ID: <7@example.com>\r\nFrom: \"The Shop\"\r\n <shop@example.com>\r\n\
+             To: ana@example.com\r\nSubject: Hello\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\
+             Content-Transfer-Encoding: base64\r\n\r\nSGkgQW5hLA0KaXQgd29ya3MuDQo=\r\n"
+        );
+    }
+
+    #[test]
+    fn a_hidden_copy_stays_hidden() {
+        let message = message("Hello", "")
+            .also_to(address("ben@example.com", ""))
+            .cc(address("cy@example.com", ""))
+            .bcc(address("dee@example.com", "Dee"))
+            .reply_to(address("help@example.com", ""));
+        let out = written(&message);
+        assert!(out.contains("\r\nTo: ana@example.com,\r\n ben@example.com\r\nCc: cy@example.com\r\nReply-To: help@example.com\r\n"), "{out}");
+        assert!(!out.to_lowercase().contains("dee"), "{out}");
+        let all: Vec<&str> = message.recipients().into_iter().map(Address::email).collect();
+        assert_eq!(all, ["ana@example.com", "ben@example.com", "cy@example.com", "dee@example.com"]);
+    }
+
+    #[test]
+    fn a_subject_cannot_add_a_header() {
+        let (shop, ana) = (address("shop@example.com", ""), address("ana@example.com", ""));
+        for subject in ["Hi\r\nBcc: all@example.com", "Hi\n", "Hi\r", "\0"] {
+            assert!(Message::new(shop.clone(), ana.clone(), subject, "").is_err(), "{subject:?} was taken");
+        }
+    }
+
+    #[test]
+    fn every_line_is_short_ascii_and_starts_without_a_dot() {
+        let odd = "\u{1f40d} snakes \u{fc}ber alles ".repeat(12);
+        for subject in ["..", ".hidden", "=?utf-8?B?QQ==?=", " spaces ", &odd, &"a".repeat(500)] {
+            let mut html = Html::new();
+            html.element_text("p", &[], &odd);
+            let message = message(subject, &"....\n\n.\n".repeat(300)).html(html).cc(address("a@example.com", &odd)).cc(address("b@example.com", "say \"hi\" \\ <x@y>, z"));
+            let out = written(&message);
+            assert!(out.is_ascii() && out.ends_with("\r\n"));
+            assert!(!out.replace("\r\n", "").contains(['\r', '\n']));
+            for line in out.split("\r\n") {
+                assert!(line.len() <= 600 && !line.starts_with('.'), "{line}");
+            }
+        }
+    }
+
+    #[test]
+    fn both_versions_are_there_and_the_markup_is_last() {
+        let mut html = Html::new();
+        html.element_text("p", &[], "Hi <Ana>");
+        let out = written(&message("Hello", "Hi Ana").html(html));
+        let plain = out.find("text/plain").unwrap();
+        let markup = out.find("text/html").unwrap();
+        assert!(plain < markup);
+        assert!(out.contains(&base64::encode(b"<p>Hi &lt;Ana&gt;</p>")), "{out}");
+        assert_eq!(out.matches("--=_the_next_part").count(), 3);
+    }
+}

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+
+//! Sends a receipt through the mail program on this machine.
+
+#![dialect(Rust)]
+#![never_panics]
+
+use std::io;
+use std::process::ExitCode;
+
+use email::{Address, Mail, Message, Relay};
+use html::Html;
+
+/// What Ana gets. Her name is from a form, and may be anything.
+fn receipt(name: &str, email: &str, total: &str) -> io::Result<Message> {
+    let shop = Address::new("shop@example.com")?.named("The Snake Shop")?;
+    let customer = Address::new(email)?.named(name)?;
+    let mut page = Html::new();
+    page.element_text("h1", &[("style", "color:#12a071")], &format!("Thank you, {name}!"));
+    page.element_text("p", &[], &format!("You paid {total}."));
+    let text = format!("Thank you, {name}!\n\nYou paid {total}.\n");
+    Ok(Message::new(shop, customer, "Your receipt", &text)?.html(page))
+}
+
+fn run() -> Result<(), String> {
+    let message = receipt("Ana <3", "ana@localhost", "12 \u{20ac}").map_err(|error| error.to_string())?;
+    let port = std::env::var("MAIL_PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(25);
+    Mail::new(Relay::here(port)).send(&message).map_err(|error| error.to_string())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => {
+            base::print("the mail program has it\n");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            base::log(&error);
+            ExitCode::FAILURE
+        }
+    }
+}
