@@ -18,14 +18,16 @@ pub trait Sender {
     fn send(&self, message: &Message) -> Result<(), NotSent>;
 }
 
-/// Why a message was not handed over. The text is often the mail program's own
-/// answer, which may name the address, so mind who reads your log.
+/// Why a message was not sent. The text often comes from the mail program, and
+/// it can include the recipient's address. Keep that in mind if you write it
+/// to a log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotSent {
-    /// Try again later: nobody answered, or they were too busy. If the
-    /// connection broke at the very end, they may have the message already.
+    /// The mail program did not answer or was too busy, so try again later. If
+    /// the connection broke at the very end, it may already have the message.
     Later(String),
-    /// Another try will not help: they refuse the message, or an address.
+    /// The mail program refused the message or an address. Trying again will
+    /// not help.
     Never(String),
 }
 
