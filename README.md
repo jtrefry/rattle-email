@@ -16,14 +16,24 @@
 </p>
 
 <p align="center">
-  <a href="#an-example">An example</a> · <a href="#what-is-in-it">What is in it</a> · <a href="#send-it">Send it</a> · <a href="#use-it-in-your-app">Use it</a> · <a href="https://github.com/jtrefry/rattle-framework">The whole family</a>
+  <a href="#the-design">The design</a> · <a href="#an-example">Example</a> · <a href="#what-is-included">What is included</a> · <a href="#add-it-to-your-app">Add it to your app</a> · <a href="https://github.com/jtrefry/rattle-framework">All libraries</a>
 </p>
 
-The body is built with [rattle-html](https://github.com/jtrefry/rattle-html), so a customer's name cannot become markup in the message. An address or a subject with a line break in it is refused, so nobody can add a recipient of their own.
+## The design
 
-**Building an app?** Start one level up, where more is done for you: [rattle-web](https://github.com/jtrefry/rattle-web) for websites and web apps, or [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api) for JSON APIs. They are frameworks for building with AI, where the compiler checks the work, and this library is one of the parts that you can add.
+You create a message with a sender, a recipient, a subject and a body. The library checks each part, and then hands the message to a mail program, such as Postfix, that runs on the same server. The mail program delivers it.
+
+**Building an app?** Start with a framework: [rattle-web](https://github.com/jtrefry/rattle-web) for websites, or [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api) for JSON APIs. You can add this library to either one.
+
+## Why it is built this way
+
+**Why it checks every part.** An email is plain text with one header on each line. If a visitor can put a line break into a subject or a name, they can add headers of their own, and use your app to send spam. This library refuses line breaks in those places.
+
+**Why it needs a mail program.** Online services such as Postmark and Amazon SES require an encrypted connection (TLS), which Rattle does not support yet. A mail program can make that connection for your app. It also tries again if the other side is not available.
 
 ## An example
+
+This program sends a receipt.
 
 ```rust
 #![dialect(Rust)]
@@ -66,47 +76,53 @@ fn main() -> ExitCode {
 }
 ```
 
-CI builds this program on every change, the compiler proves that it cannot panic, and Python's own email parser reads what it sends.
+CI builds this program on every change, and the compiler proves that it cannot panic. CI also reads the message with Python's own email parser to check that it is correct.
 
-## What is in it
+## What is included
 
-| Part | What for |
+| Name | What it does |
 |---|---|
-| `Address::new(email)`, `.named(name)` | Somebody's address, checked. A line break or a second address in it is refused, with an error that you can show to whoever typed it |
-| `Message::new(from, to, subject, text)` | A message in plain text. The subject is one line, or it is refused |
-| `.html(html)` | The same words with markup, as [`Html`](https://github.com/jtrefry/rattle-html), which escapes the values that you put in |
-| `.also_to`, `.cc`, `.bcc`, `.reply_to` | More people. Nobody sees those in `bcc` |
-| `Mail::new(Relay::here(port))` | Sends through a mail program on this machine |
-| `Mail::memory()`, `mail.sent()` | For your tests: nothing is sent, and you can read every message |
-| `NotSent::Later`, `NotSent::Never` | Whether another try can help, and what the mail program said. That may name the address, so mind who reads your log |
-| `Sender` | The trait to implement for a new way to send |
+| `Address::new(email)`, `.named(name)` | Checks an email address. If it is not valid, the error is one you can show to the person who typed it |
+| `Message::new(from, to, subject, text)` | Creates a message in plain text |
+| `.html(html)` | Adds an HTML version, built with [rattle-html](https://github.com/jtrefry/rattle-html), which escapes the values you put in it |
+| `.also_to`, `.cc`, `.bcc`, `.reply_to` | Adds more recipients, or another address for replies. Nobody can see who is in `bcc` |
+| `Mail::new(Relay::here(port))` | Sends messages through the mail program on this server |
+| `Mail::memory()`, `mail.sent()` | For your tests: keeps the messages in memory instead of sending them, so that you can check them |
+| `NotSent::Later`, `NotSent::Never` | The error when a message was not sent. `Later` means that it is worth trying again |
+| `Sender` | The trait to implement if you want to send messages in another way |
 
-## Send it
+Attachments are not supported yet.
 
-Rattle has no TLS, and so it cannot reach a provider such as Postmark or Amazon SES by itself. A mail program beside your app can. It takes the message, encrypts it, and tries again when the other side is away:
+## Set up a mail program
 
 | Where | Mail program | Port |
 |---|---|---|
-| On your own computer | [Mailpit](https://github.com/axllent/mailpit), which shows every message on a page and delivers none | 1025 |
-| On a server | [Postfix](https://www.postfix.org/), set up to pass messages on to your provider | 25 |
+| On your own computer | [Mailpit](https://github.com/axllent/mailpit). It shows the messages on a web page and never delivers them | 1025 |
+| On a server | [Postfix](https://www.postfix.org/), set up to send through an email service | 25 |
 
-Messages straight from a new server often end up as spam, so let a provider deliver them.
+Use an email service rather than sending directly from your server. Messages from an unknown server often end up in the spam folder.
 
-`Relay::unencrypted(address)` reaches a mail program on another machine. Everybody on the way can read the messages, so it is only for a private network.
+If the mail program runs on a different machine, use `Relay::unencrypted(address)`. The messages are then sent without encryption, so only do this on a private network.
 
-**In a request, do not wait for the mail program.** Add a job with [rattle-jobs](https://github.com/jtrefry/rattle-jobs) in the same change as the record that it is about, and send from the worker. It tries again after `NotSent::Later`. An email can then arrive twice, if the connection broke at the very end. After `NotSent::Never`, let the job fail.
+## Send emails in the background
 
-Files as attachments are not here yet.
+Sending can take a while, so do not make a visitor wait for it. Add a job with [rattle-jobs](https://github.com/jtrefry/rattle-jobs) and let a worker send the message. If sending returns `NotSent::Later`, try the job again later. If it returns `NotSent::Never`, give up on it.
 
-## Use it in your app
+In rare cases an email is sent twice. This can happen when the connection breaks right after the mail program accepted the message.
 
-In an app that [rattle-framework](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md) started, this is all:
+The error text can include the recipient's address, because it often comes from the mail program. Keep that in mind if you write it to a log.
+
+## Add it to your app
+
+If you created your app with [rattle-framework](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md), run this in the app's folder:
 
 ```sh
 python3 libs/rattle-framework/scripts/app.py add email
 ```
 
-In any other, add this to `MODULE.bazel`, and `@rattle_email//:email` to the `deps` in `BUILD.bazel`:
+It also adds any other libraries that this one needs.
+
+If you set up your app by hand, add this to `MODULE.bazel`, and add `@rattle_email//:email` to the `deps` in `BUILD.bazel`:
 
 ```
 bazel_dep(name = "rattle_email")
@@ -116,27 +132,27 @@ local_path_override(
 )
 ```
 
-Rattle has no package registry, so an app names the folder of each library it uses. It needs `rattle-base` and `rattle-html` the same way.
+Rattle does not have a package registry yet, so your app has to list the folder of every library it uses. Add entries for `rattle-base` and `rattle-html` in the same way.
 
-## See the family in a live game
+## See it in a real game
 
 [![A hiker on a forest path at a coiled golden rattlesnake, with a red ring that shows how far it can bite.](https://raw.githubusercontent.com/jtrefry/rattle-trail/main/docs/images/trail.jpg)](https://rattletrail.com)
 
 **[Play Rattle Trail now](https://rattletrail.com)**, free in your browser. It is a multiplayer 3D game, and the showcase for the whole family. The game does not use this library. The [game's code](https://github.com/jtrefry/rattle-trail) is open too.
 
-## Read this before you ship
+## Before you use it in production
 
-- **Rattle is a research preview.** Anthropic says it is not security audited and should not be used in production. The same goes for this library.
-- **What is proved:** memory safety, and that no function here can panic, whatever it is given. The rest is tested, not proved. Rattle's [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) says what its proofs rest on.
-- **Running out of memory** still ends the process.
-- **An address that looks right may still be wrong,** or belong to somebody else. Send a link to it, and believe it when somebody opens that.
-- **Anybody could use your form to write to strangers.** Limit how often it may be sent, for example with [rattle-rate-limit](https://github.com/jtrefry/rattle-rate-limit).
+- **Rattle is a research preview.** Anthropic says that it has not been security audited and should not be used in production. The same is true of this library.
+- **Know what the proof covers.** The compiler proves that this library is memory safe and can never panic. It does not prove that the library does the right thing. We use tests for that. [Rattle's threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) explains what the proofs assume.
+- **Running out of memory** still stops the program.
+- **A valid address may not belong to the person who typed it.** Send a confirmation link, and wait until someone opens it.
+- **A contact form can be abused to send email to strangers.** Limit how often it can be used, for example with [rattle-rate-limit](https://github.com/jtrefry/rattle-rate-limit).
 
-## The family
+## More
 
-This library is one of many small ones, each with one job, so that an app carries only what it uses. It is built on [rattle-html](https://github.com/jtrefry/rattle-html) and [rattle-base](https://github.com/jtrefry/rattle-base). [rattle-framework](https://github.com/jtrefry/rattle-framework) has [the goals](https://github.com/jtrefry/rattle-framework/blob/main/docs/goals.md), and [how the libraries fit together](https://github.com/jtrefry/rattle-framework/blob/main/docs/dependencies.md).
+This is one of the small libraries that make up [rattle-framework](https://github.com/jtrefry/rattle-framework). Its documentation explains [the goals](https://github.com/jtrefry/rattle-framework/blob/main/docs/goals.md), [how the libraries fit together](https://github.com/jtrefry/rattle-framework/blob/main/docs/dependencies.md), and [every feature you can use today](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md).
 
-To work on this library, start with [AGENTS.md](AGENTS.md), and test with `bazel test //...` on x86-64 Linux.
+To work on this library, start with [AGENTS.md](AGENTS.md). Run the tests with `bazel test //...` on x86-64 Linux.
 
 The snake at the top is Petalfall. It was drawn with the tools of [Rattle Trail](https://github.com/jtrefry/rattle-trail), and is not in the game yet.
 
