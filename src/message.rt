@@ -60,13 +60,13 @@ impl Message {
         self
     }
 
-    /// Somebody who gets a copy, and whom everybody sees.
+    /// Send a copy to this address. All recipients can see it.
     pub fn cc(mut self, to: Address) -> Message {
         self.cc.push(to);
         self
     }
 
-    /// Somebody who gets a copy that nobody else knows of.
+    /// Send a copy to this address. The other recipients cannot see it.
     pub fn bcc(mut self, to: Address) -> Message {
         self.bcc.push(to);
         self

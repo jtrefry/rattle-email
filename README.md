@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="docs/brand/banner.jpg" width="100%" alt="rattle-email: Write an email as HTML. Every value in it is escaped. The picture is of Petalfall, a pink rattlesnake under cherry blossoms.">
+  <img src="docs/brand/banner.jpg" width="100%" alt="rattle-email: Send email from your app, with every value checked. The picture is of Petalfall, a pink rattlesnake under cherry blossoms.">
 </p>
 
 <h1 align="center">rattle-email</h1>
 
 <p align="center">
-  <b>Email for <a href="https://github.com/anthropics/rattle">Rattle</a>: build a message, and hand it to a mail program on the same machine.</b>
+  <b>Sends email from your <a href="https://github.com/anthropics/rattle">Rattle</a> app, through a mail program such as Postfix.</b>
 </p>
 
 <p align="center">

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 
-//! Email: build a [`Message`], and give it to a mail program to send on.
+//! Create a [`Message`] and send it through a mail program, such as Postfix.
 //!
-//! An [`Address`] and a subject are checked when they are made, so a value
-//! from a stranger cannot add a recipient or a header. The body is text, with
-//! an [`Html`](html::Html) version if you like, which escapes what you put in.
+//! Each [`Address`] and the subject are checked when you create them, so that a
+//! visitor cannot add recipients or headers of their own. The body is plain
+//! text. You can add an [`Html`](html::Html) version, which escapes the values
+//! that you put in it.
 //!
-//! [`Mail`] sends it through a [`Sender`]. [`Relay`] is the one here: a mail
-//! program on this machine, such as Postfix.
+//! [`Mail`] sends messages through a [`Sender`]. [`Relay`] is the one that is
+//! included: it connects to a mail program on the same machine.
 //!
 //! The whole library is proved not to panic.
 

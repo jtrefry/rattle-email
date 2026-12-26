@@ -14,7 +14,8 @@ pub struct Address {
     email: String,
 }
 
-/// What is wrong with an address or a subject, in words for whoever typed it.
+/// What is wrong with an address or a subject. You can show this text to the
+/// person who typed it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Invalid(pub(crate) &'static str);
 
@@ -88,8 +89,8 @@ fn is_label(label: &str) -> bool {
         && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
-/// `text`, if it can stand in a header. A line break there would start a
-/// header of a stranger's choice.
+/// `text`, if it is safe to use in a header. A line break would start a new
+/// header, so it is refused.
 pub(crate) fn one_line(text: &str, wrong: &'static str) -> Result<String, Invalid> {
     if text.len() > 500 || text.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}') {
         return Err(Invalid(wrong));
