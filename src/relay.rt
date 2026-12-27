@@ -220,6 +220,29 @@ mod tests {
         assert!(begun.elapsed() < Duration::from_secs(5));
     }
 
+    /// It takes the start of a long message, and then reads no further.
+    #[test]
+    fn a_program_that_stops_reading_is_given_up() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let relay = Relay::here(listener.local_addr().unwrap().port()).within(Duration::from_millis(500));
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            for text in ["220 ready\r\n", "250 hello\r\n", "250 ok\r\n", "250 ok\r\n", "354 go\r\n"] {
+                stream.write_all(text.as_bytes()).unwrap();
+                if !text.starts_with("354") {
+                    let _ = stream.read(&mut [0u8; 4096]).unwrap();
+                }
+            }
+            thread::sleep(Duration::from_secs(8));
+        });
+        let address = |email: &str| Address::new(email).unwrap();
+        // More than the buffers of a connection hold.
+        let long = Message::new(address("shop@example.com"), address("ana@example.com"), "Hello", &"a".repeat(12_000_000)).unwrap();
+        let begun = Moment::now();
+        assert!(matches!(relay.send(&long), Err(NotSent::Later(_))));
+        assert!(begun.elapsed() < Duration::from_secs(6));
+    }
+
     #[test]
     fn a_program_that_never_stops_talking_is_cut_off() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
