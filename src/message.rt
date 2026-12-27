@@ -147,12 +147,13 @@ fn is_plain(text: &str) -> bool {
     text.len() <= 60 && !text.contains("=?") && text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
 }
 
-/// `text` for a header. If it cannot stand there as it is, it is cut into
-/// pieces of 30 bytes, each in base64 on a line of its own.
+/// `text` for a header, as it is if it can stand there.
 fn worded(text: &str) -> String {
-    if is_plain(text) && text.trim() == text {
-        return text.to_string();
-    }
+    if is_plain(text) && text.trim() == text { text.to_string() } else { in_pieces(text) }
+}
+
+/// `text` in pieces of 30 bytes, each in base64 on a line of its own.
+fn in_pieces(text: &str) -> String {
     let mut words: Vec<String> = Vec::new();
     let mut piece = String::new();
     for c in text.chars() {
@@ -183,7 +184,8 @@ fn shown(address: &Address) -> String {
     if is_plain(name) && !name.contains(['"', '\\']) {
         return format!("\"{name}\"\r\n <{email}>");
     }
-    format!("{}\r\n <{email}>", worded(name))
+    // Outside quotes, a comma or a `<` would start another address.
+    format!("{}\r\n <{email}>", in_pieces(name))
 }
 
 /// One version of the body: its headers, and its text in base64.
@@ -277,6 +279,14 @@ mod tests {
         assert!(plain < markup);
         assert!(out.contains(&base64::encode(b"<p>Hi &lt;Ana&gt;</p>")), "{out}");
         assert_eq!(out.matches("--=_the_next_part").count(), 3);
+    }
+
+    #[test]
+    fn a_name_with_quotes_stays_one_name() {
+        for name in ["Smith, Robert \"Bob\"", "back\\slash, too"] {
+            let out = written(&message("Hello", "").cc(address("bob@example.com", name)));
+            assert!(out.contains(&format!("\r\nCc: {}\r\n <bob@example.com>\r\n", encoded(name))), "{out}");
+        }
     }
 
     /// A subject as a mail program reads it: encoded words that follow each
