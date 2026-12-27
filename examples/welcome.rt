@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+
+//! The sample in README.md about a web app.
+
+#![dialect(Rust)]
+#![never_panics]
+
+use std::io;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use email::{Address, Mail, Message, Relay};
+
+struct App {
+    mail: Arc<Mail<Relay>>,
+}
+
+fn welcome(mail: &Mail<Relay>, name: &str, email: &str) -> io::Result<()> {
+    let shop = Address::new("shop@example.com")?;
+    let subject = format!("Willkommen im Terrarium, {name}! Schön, dass du da bist. 🐍 Viel Spaß mit den Schlangen");
+    let text = "Your account is ready.\n";
+    mail.send(&Message::new(shop, Address::new(email)?, &subject, text)?)?;
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let port = std::env::var("MAIL_PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(25);
+    let app = App { mail: Arc::new(Mail::new(Relay::here(port))) };
+    match welcome(&app.mail, "Ana", "ana@localhost") {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            base::log(&error.to_string());
+            ExitCode::FAILURE
+        }
+    }
+}

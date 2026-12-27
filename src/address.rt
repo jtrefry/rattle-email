@@ -107,6 +107,14 @@ mod tests {
         for email in ["ana@example.com", "a.b+tag@sub.example.co.uk", "o'neil@example.com", "root@localhost", "x@xn--bcher-kva.example"] {
             assert_eq!(Address::new(email).unwrap().email(), email);
         }
+        // As long as each part may be, and one more.
+        let whole = |local: usize, label: usize, rest: usize| {
+            format!("{}@{}.{}", "a".repeat(local), "b".repeat(label), "c.".repeat(rest) + "com")
+        };
+        for (local, label, rest, taken) in [(64, 63, 0, true), (65, 63, 0, false), (64, 64, 0, false), (64, 63, 61, true), (63, 63, 62, false)] {
+            let email = whole(local, label, rest);
+            assert_eq!(Address::new(&email).is_ok(), taken, "{} bytes: {email}", email.len());
+        }
     }
 
     #[test]
@@ -127,7 +135,8 @@ mod tests {
     fn a_name_is_one_line() {
         let ana = Address::new("ana@example.com").unwrap();
         assert_eq!(ana.clone().named("Ana M\u{fc}ller").unwrap().name(), "Ana M\u{fc}ller");
-        for name in ["Ana\r\nBcc: all@example.com", "Ana\n", "\0", "a\u{85}b", "a\u{2028}b", &"a".repeat(501)] {
+        assert!(ana.clone().named(&"a".repeat(500)).is_ok());
+        for name in ["Ana\r\nBcc: all@example.com", "Ana\n", "\0", "a\u{85}b", "a\u{2028}b", "a\u{2029}b", &"a".repeat(501)] {
             assert!(ana.clone().named(name).is_err(), "{name:?} was taken");
         }
     }

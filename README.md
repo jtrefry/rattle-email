@@ -113,15 +113,16 @@ struct App {
     mail: Arc<Mail<Relay>>,
 }
 
-fn welcome(mail: &Mail<Relay>, email: &str) -> io::Result<()> {
+fn welcome(mail: &Mail<Relay>, name: &str, email: &str) -> io::Result<()> {
     let shop = Address::new("shop@example.com")?;
+    let subject = format!("Willkommen im Terrarium, {name}! Schön, dass du da bist. 🐍 Viel Spaß mit den Schlangen");
     let text = "Your account is ready.\n";
-    mail.send(&Message::new(shop, Address::new(email)?, "Welcome", text)?)?;
+    mail.send(&Message::new(shop, Address::new(email)?, &subject, text)?)?;
     Ok(())
 }
 ```
 
-In a handler that returns `Result<_, HttpError>`, write `welcome(&app.mail, &email)?`. In your tests, create the app with `Mail::memory()`, and look at `mail.sent()` afterwards.
+In a handler that returns `Result<_, HttpError>`, write `welcome(&app.mail, &name, &email)?`. In your tests, create the app with `Mail::memory()`, and look at `mail.sent()` afterwards.
 
 ## Send emails in the background
 
