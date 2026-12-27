@@ -46,8 +46,9 @@ impl Relay {
 impl Sender for Relay {
     fn send(&self, message: &Message) -> Result<(), NotSent> {
         let mime = message.to_mime()?;
+        let until = Moment::now().after(self.within);
         let stream = TcpStream::connect_timeout(&self.address, self.within)?;
-        let mut talk = Talk { stream, until: Moment::now().after(self.within) };
+        let mut talk = Talk { stream, until };
         talk.hear(220)?;
         talk.say("EHLO [127.0.0.1]\r\n", 250)?;
         talk.say(&format!("MAIL FROM:<{}>\r\n", message.sender().email()), 250)?;
@@ -80,8 +81,13 @@ impl Talk {
     }
 
     fn say(&mut self, line: &str, expected: u16) -> Result<(), NotSent> {
-        self.stream.set_write_timeout(Some(self.left()?))?;
-        self.stream.write_all(line.as_bytes())?;
+        let mut rest = line.as_bytes();
+        // One write may take only a part, and the next has only the time that is left.
+        while !rest.is_empty() {
+            self.stream.set_write_timeout(Some(self.left()?))?;
+            let count = self.stream.write(rest)?;
+            rest = rest.get(count..).unwrap_or(&[]);
+        }
         self.hear(expected)
     }
 
@@ -202,6 +208,33 @@ mod tests {
         assert!(matches!(program(&["220-and\r\n"]).0.send(&message()), Err(NotSent::Later(_))));
         assert!(matches!(program(&["220 ready\r\n", ""]).0.send(&message()), Err(NotSent::Later(_))));
         assert!(begun.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_slow_reader_cannot_hold_a_long_message_past_the_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let relay = Relay::here(listener.local_addr().unwrap().port()).within(Duration::from_secs(1));
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut room = vec![0u8; 64 * 1024];
+            for text in ["220 ready\r\n", HELLO, "250 ok\r\n", "250 ok\r\n", "354 go\r\n"] {
+                stream.write_all(text.as_bytes()).unwrap();
+                stream.read(&mut room).unwrap();
+            }
+            // It takes a little at a time, so that no single wait is long.
+            while stream.read(&mut room).is_ok_and(|count| count > 0) {
+                thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let address = |email: &str| Address::new(email).unwrap();
+        let long = Message::new(address("shop@example.com"), address("ana@example.com"), "Hello", &"a".repeat(16_000_000)).unwrap();
+        let making = Moment::now();
+        long.to_mime().unwrap();
+        let making = making.elapsed();
+        let begun = Moment::now();
+        assert!(matches!(relay.send(&long), Err(NotSent::Later(_))));
+        let took = begun.elapsed();
+        assert!(took < making.saturating_add(Duration::from_secs(3)), "it took {took:?}, of which {making:?} to write the message");
     }
 
     /// Each answer comes in time, but together they take too long.
