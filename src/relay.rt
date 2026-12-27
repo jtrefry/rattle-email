@@ -203,4 +203,43 @@ mod tests {
         assert!(matches!(program(&["220 ready\r\n", ""]).0.send(&message()), Err(NotSent::Later(_))));
         assert!(begun.elapsed() < Duration::from_secs(5));
     }
+
+    /// Each answer comes in time, but together they take too long.
+    #[test]
+    fn one_message_has_one_time_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let relay = Relay::here(listener.local_addr().unwrap().port()).within(Duration::from_millis(400));
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            while stream.write_all(b"220-wait\r\n").is_ok() {
+                thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let begun = Moment::now();
+        assert!(matches!(relay.send(&message()), Err(NotSent::Later(_))));
+        assert!(begun.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_program_that_never_stops_talking_is_cut_off() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let relay = Relay::here(listener.local_addr().unwrap().port()).within(Duration::from_secs(20));
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            while stream.write_all(&[b'2'; 4096]).is_ok() {}
+        });
+        let begun = Moment::now();
+        assert_eq!(relay.send(&message()).unwrap_err(), NotSent::Later("the mail program does not speak SMTP".to_string()));
+        assert!(begun.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn an_answer_is_read_to_its_last_line() {
+        assert_eq!(answer(b"250-a\r\n250-b\r\n"), None);
+        assert_eq!(answer(b"250 a"), None);
+        assert_eq!(answer(b"250-a\r\n250 b\r\n"), Some((250, "250 b".to_string())));
+        assert_eq!(answer(b"250\r\n"), Some((250, "250".to_string())));
+        assert_eq!(answer(b"ok\r\n"), Some((0, "ok".to_string())));
+        assert_eq!(answer(&[&[b'5'; 900][..], b"\n"].concat()).unwrap().1.len(), 300);
+    }
 }

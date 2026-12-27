@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Take the example's message as a mail program would, and read it with Python's own parser.
+"""Take the examples' messages as a mail program would, and read them with Python's own parser.
 
-    check_mime.py PROGRAM
+    check_mime.py bazel-bin/receipt bazel-bin/welcome
 """
 
 import email
@@ -38,18 +38,29 @@ def serve(listener, heard):
                 return
 
 
-def main():
+def sent_by(program):
+    """The message that a program sends."""
     listener = socket.create_server(("127.0.0.1", 0))
     listener.settimeout(20)
     heard = {}
     server = threading.Thread(target=serve, args=(listener, heard), daemon=True)
     server.start()
     port = str(listener.getsockname()[1])
-    done = subprocess.run([sys.argv[1]], env={**os.environ, "MAIL_PORT": port}, capture_output=True, text=True, timeout=20)
+    done = subprocess.run([program], env={**os.environ, "MAIL_PORT": port}, capture_output=True, text=True, timeout=20)
     server.join(5)
     assert done.returncode == 0, done.stderr
+    # RFC 5322 and RFC 2047 set these limits.
+    head = heard["message"].split(b"\r\n\r\n")[0].decode("ascii")
+    assert all(len(line) <= 998 for line in head.split("\r\n")), head
+    assert all(len(word) <= 75 for word in re.findall(r"=\?[^ ]*\?=", head)), head
     message = email.message_from_bytes(heard["message"], policy=email.policy.default)
     assert not message.defects, message.defects
+    for name, value in message.items():
+        assert not value.defects, (name, value.defects)
+    return message
+
+
+def check_receipt(message):
     assert message["subject"] == "Your receipt"
     sender, to = message["from"].addresses[0], message["to"].addresses[0]
     assert (sender.display_name, sender.addr_spec) == ("The Snake Shop", "shop@example.com"), sender
@@ -60,7 +71,19 @@ def main():
     assert plain.replace("\r\n", "\n") == "Thank you, Ana <3!\n\nYou paid 12 \u20ac.\n", plain
     markup = message.get_body(("html",)).get_content()
     assert "Thank you, Ana &lt;3!</h1><p>You paid 12 \u20ac.</p>" in markup, markup
-    print("Python reads the message as it was written")
+
+
+def check_welcome(message):
+    assert message["subject"] == "Willkommen im Terrarium, Ana! Sch\u00f6n, dass du da bist. \U0001f40d Viel Spa\u00df mit den Schlangen", message["subject"]
+    assert message.get_content_type() == "text/plain"
+    assert message.get_content().replace("\r\n", "\n") == "Your account is ready.\n"
+
+
+def main():
+    receipt, welcome = sys.argv[1:]
+    check_receipt(sent_by(receipt))
+    check_welcome(sent_by(welcome))
+    print("Python reads the messages as they were written")
 
 
 if __name__ == "__main__":

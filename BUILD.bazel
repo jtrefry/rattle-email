@@ -29,16 +29,22 @@ rattle_test(
     proved = False,
 )
 
-# The program in README.md.
-rattle_binary(
-    name = "receipt",
-    const_eval = True,
-    root = "examples/receipt.rt",
-    srcs = ["examples/receipt.rt"],
-    deps = [
-        ":email",
-        "@rattle//library/std",
-        "@rattle_framework_base//:base",
-        "@rattle_framework_html//:html",
-    ],
-)
+# The programs in README.md.
+[
+    rattle_binary(
+        name = name,
+        const_eval = True,
+        root = "examples/" + name + ".rt",
+        srcs = ["examples/" + name + ".rt"],
+        deps = [
+            ":email",
+            "@rattle//library/std",
+            "@rattle_framework_base//:base",
+            "@rattle_framework_html//:html",
+        ],
+    )
+    for name in [
+        "receipt",
+        "welcome",
+    ]
+]
