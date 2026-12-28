@@ -49,16 +49,18 @@ impl Sender for Relay {
         let until = Moment::now().after(self.within);
         let stream = TcpStream::connect_timeout(&self.address, self.within)?;
         let mut talk = Talk { stream, until };
-        talk.hear(220)?;
-        talk.say("EHLO [127.0.0.1]\r\n", 250)?;
-        talk.say(&format!("MAIL FROM:<{}>\r\n", message.sender().email()), 250)?;
+        talk.hear(&[220])?;
+        talk.say("EHLO [127.0.0.1]\r\n", &[250])?;
+        talk.say(&format!("MAIL FROM:<{}>\r\n", message.sender().email()), &[250])?;
         // If one address is refused, nobody gets the message.
         for to in message.recipients() {
-            talk.say(&format!("RCPT TO:<{}>\r\n", to.email()), 250)?;
+            // With 251 it takes the message too, and passes it on to another
+            // address that it knows for this person.
+            talk.say(&format!("RCPT TO:<{}>\r\n", to.email()), &[250, 251])?;
         }
-        talk.say("DATA\r\n", 354)?;
+        talk.say("DATA\r\n", &[354])?;
         // No line of `to_mime` starts with a dot, so none needs another.
-        talk.say(&format!("{mime}.\r\n"), 250)?;
+        talk.say(&format!("{mime}.\r\n"), &[250])?;
         // They have it. Whatever happens now changes nothing.
         let _ = talk.stream.write_all(b"QUIT\r\n");
         Ok(())
@@ -80,7 +82,7 @@ impl Talk {
         Ok(left)
     }
 
-    fn say(&mut self, line: &str, expected: u16) -> Result<(), NotSent> {
+    fn say(&mut self, line: &str, expected: &[u16]) -> Result<(), NotSent> {
         let mut rest = line.as_bytes();
         // One write may take only a part, and the next has only the time that is left.
         while !rest.is_empty() {
@@ -91,8 +93,8 @@ impl Talk {
         self.hear(expected)
     }
 
-    /// Read one answer, and check that it starts with `expected`.
-    fn hear(&mut self, expected: u16) -> Result<(), NotSent> {
+    /// Read one answer, and check that it starts with one of `expected`.
+    fn hear(&mut self, expected: &[u16]) -> Result<(), NotSent> {
         let mut heard: Vec<u8> = Vec::new();
         let mut room = [0u8; 1024];
         loop {
@@ -104,7 +106,7 @@ impl Talk {
             heard.extend_from_slice(room.get(..count).unwrap_or(&[]));
             if let Some((code, line)) = answer(&heard) {
                 return match code {
-                    _ if code == expected => Ok(()),
+                    _ if expected.contains(&code) => Ok(()),
                     500..=599 => Err(NotSent::Never(line)),
                     _ => Err(NotSent::Later(line)),
                 };
@@ -179,6 +181,16 @@ mod tests {
         let start = "EHLO [127.0.0.1]\r\nMAIL FROM:<shop@example.com>\r\nRCPT TO:<ana@example.com>\r\nRCPT TO:<ben@example.com>\r\nDATA\r\nDate: ";
         assert!(heard.starts_with(start), "{heard}");
         assert!(heard.ends_with("\r\nLi4=\r\n.\r\nQUIT\r\n"), "{heard}");
+    }
+
+    #[test]
+    fn a_person_whose_mail_is_passed_on_gets_the_message_too() {
+        let (relay, program) = program(&[
+            "220 ready\r\n", HELLO, "250 ok\r\n", "251 User not local; will forward to <ana@example.org>\r\n", "250 ok\r\n",
+            "354 go\r\n", "250 queued\r\n",
+        ]);
+        relay.send(&message()).unwrap();
+        assert!(program.join().unwrap().ends_with("\r\n.\r\nQUIT\r\n"));
     }
 
     #[test]
