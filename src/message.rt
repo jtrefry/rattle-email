@@ -79,7 +79,9 @@ impl Message {
     }
 
     /// Who it is from.
-    pub fn sender(&self) -> &Address {
+    pub fn sender(&self) -> &Address
+        ensures { result.now ≡ self.now.from }
+    {
         &self.from
     }
 
@@ -89,12 +91,16 @@ impl Message {
     }
 
     /// What it is about.
-    pub fn subject(&self) -> &str {
+    pub fn subject(&self) -> &str
+        ensures { result.now ≡ self.now.subject }
+    {
         &self.subject
     }
 
     /// The body in plain text.
-    pub fn text(&self) -> &str {
+    pub fn text(&self) -> &str
+        ensures { result.now ≡ self.now.text }
+    {
         &self.text
     }
 

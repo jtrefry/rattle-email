@@ -169,7 +169,7 @@ The shared instructions for cloning a library, and for using the community regis
 ## Before you use it in production
 
 - **Rattle is a research preview.** Anthropic says that it has not been security audited and should not be used in production. The same is true of this library.
-- **Know what the proof covers.** The compiler proves that this library is memory safe and can never panic. It does not prove that the library does the right thing. We use tests for that. [Rattle's threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) explains what the proofs assume.
+- **Know what the proof covers.** The compiler proves that this library is memory safe and can never panic. It also proves that `Address::new` keeps your address exactly as you wrote it, and refuses one with more than 254 bytes. For everything else, we use tests to check that the library does the right thing. [Rattle's threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) explains what the proofs assume.
 - **Running out of memory** still stops the program.
 - **A valid address may not belong to the person who typed it.** Send a confirmation link, and wait until someone opens it.
 - **A contact form can be abused to send email to strangers.** Limit how often it can be used, for example with [rattle-framework-rate-limit](https://github.com/jtrefry/rattle-framework-rate-limit).
