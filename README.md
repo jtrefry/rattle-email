@@ -134,15 +134,19 @@ The error text can include the recipient's address, because it often comes from 
 
 ## Add it to your app
 
-If you created your app with [rattle-framework](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md), run this in the app's folder:
+How you add this library depends on how you created the app. An app that you created with [rattle-framework](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md) already has the script and the library folders. An app that you set up by hand needs a clone of this library, or the shared registry instructions on that start page.
+
+### How do I add it with the script?
+
+If you created your app with rattle-framework, run the add command in the app's folder. The script adds this library, and it also adds any other libraries that this one needs.
 
 ```sh
 python3 libs/rattle-framework/scripts/app.py add email
 ```
 
-It also adds any other libraries that this one needs.
+### How do I add it by hand?
 
-If you set up your app by hand, add this to `MODULE.bazel`, and add `@rattle_framework_email//:email` to the `deps` in `BUILD.bazel`:
+If you set up your app by hand, clone this library next to the app. The module name is `rattle_framework_email`. Add this to `MODULE.bazel`, and add `@rattle_framework_email//:email` to the `deps` in `BUILD.bazel`:
 
 ```
 bazel_dep(name = "rattle_framework_email")
@@ -152,7 +156,9 @@ local_path_override(
 )
 ```
 
-See [docs/start.md](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md) for the shared registry and clone instructions. Add entries for `rattle-framework-base` and `rattle-framework-html` in the same way.
+This library also needs `rattle-framework-base` and `rattle-framework-html`. Add those two libraries in the same way.
+
+The shared instructions for cloning a library, and for using the community registry, are on [docs/start.md](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md).
 
 ## See it in a real game
 
