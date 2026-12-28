@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="#the-design">The design</a> · <a href="#an-example">Example</a> · <a href="#what-is-included">What is included</a> · <a href="#add-it-to-your-app">Add it to your app</a> · <a href="https://github.com/jtrefry/rattle-framework">All libraries</a>
+  <a href="#the-design">The design</a> · <a href="#an-example">Example</a> · <a href="#what-is-included">What is included</a> · <a href="#how-do-i-add-this-library-to-my-app">How do I add this library to my app?</a> · <a href="https://github.com/jtrefry/rattle-framework">All libraries</a>
 </p>
 
 ## The design
@@ -132,7 +132,7 @@ In rare cases an email is sent twice. This can happen when the connection breaks
 
 The error text can include the recipient's address, because it often comes from the mail program. Keep that in mind if you write it to a log.
 
-## Add it to your app
+## How do I add this library to my app?
 
 How you add this library depends on how you created the app. An app that you created with [rattle-framework](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md) already has the script and the library folders. An app that you set up by hand needs a clone of this library, or the shared registry instructions on that start page.
 
