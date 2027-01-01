@@ -46,14 +46,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: jtrefry/rattle-framework-base
-          ref: 84a1e1347095d6d0e53de8f77291ebbcbdc37283
+          ref: 3a9eba6d715879d4fe6b9fad07f72dfbec2e0922
           path: rattle-framework-base
 
       - name: Check out rattle-framework-html
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: jtrefry/rattle-framework-html
-          ref: 7263fc77d7c143d49c69b754b6f46441e29b11b8
+          ref: e2fd3599a63ece77a1a52a65d4bf1c1196289103
           path: rattle-framework-html
 
       - name: Install Bazelisk

@@ -1,0 +1,15 @@
+-- SPDX-License-Identifier: MIT
+
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, ltb
+from std.Bool use Bool, false, ◌||◌
+from std.List use List, [], ◌∷◌
+
+-- A line break, a tab, or any other control character of ASCII. In a header,
+-- a line break could start another header.
+abbrev pub is_control : ℕ → Bool
+is_control byte = ltb byte 32 || eqb byte 127
+
+abbrev pub has_control : List ℕ → Bool
+has_control [] = false
+has_control (byte ∷ rest) = is_control byte || has_control rest

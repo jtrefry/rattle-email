@@ -67,12 +67,20 @@ impl Address {
     }
 
     /// The same address, with the name that the reader sees.
-    pub fn named(mut self, name: &str) -> Result<Address, Invalid> {
+    pub fn named(mut self, name: &str) -> Result<Address, Invalid>
+        ensures {
+            elim result [
+              | Ok address ↦ (address.name ≡ name.now) × (address.email ≡ self.email) × (specs.has_control name.now ≡ false)
+              | Err _ ↦ ⊤
+            ]
+        }
+    {
         self.name = one_line(name, "a name is one line, of at most 500 bytes")?;
         Ok(self)
     }
 
     /// The name, or nothing.
+    #[total]
     pub fn name(&self) -> &str
         ensures { result.now ≡ self.now.name }
     {
@@ -80,6 +88,7 @@ impl Address {
     }
 
     /// The address itself.
+    #[total]
     pub fn email(&self) -> &str
         ensures { result.now ≡ self.now.email }
     {
@@ -103,10 +112,15 @@ fn is_label(label: &str) -> bool {
 /// `text`, if it is safe to use in a header. A line break would start a new
 /// header, so it is refused.
 pub(crate) fn one_line(text: &str, wrong: &'static str) -> Result<String, Invalid>
-    ensures { elim result [ Ok line ↦ (line ≡ text.now) × length text.now ≤ 500 | Err _ ↦ ⊤ ] }
+    ensures { elim result [ Ok line ↦ (line ≡ text.now) × length text.now ≤ 500 × (specs.has_control text.now ≡ false) | Err _ ↦ ⊤ ] }
 {
-    if text.len() > 500 || text.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}') {
+    if text.len() > 500 {
         return Err(Invalid(wrong));
+    }
+    for c in text.chars() {
+        if c.is_control() || c == '\u{2028}' || c == '\u{2029}' {
+            return Err(Invalid(wrong));
+        }
     }
     Ok(text.to_string())
 }
