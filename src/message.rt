@@ -33,7 +33,16 @@ impl Message {
     /// there, also beside [`Message::html`].
     ///
     /// The subject is refused if it has a line break in it.
-    pub fn new(from: Address, to: Address, subject: &str, text: &str) -> Result<Message, Invalid> {
+    pub fn new(from: Address, to: Address, subject: &str, text: &str) -> Result<Message, Invalid>
+        ensures {
+            elim result [
+              | Ok message ↦
+                  (message.from ≡ from) × (message.to ≡ [ to ]) × (message.cc ≡ []) × (message.bcc ≡ []) × (message.html ≡ None)
+                  × (message.subject ≡ subject.now) × (message.text ≡ text.now) × (specs.has_control subject.now ≡ false)
+              | Err _ ↦ ⊤
+            ]
+        }
+    {
         Ok(Message {
             from,
             to: vec![to],
@@ -48,37 +57,68 @@ impl Message {
 
     /// The same words with markup, for mail programs that show it. Write the
     /// styles into `style` attributes: many drop everything else.
-    pub fn html(mut self, html: Html) -> Message {
+    #[total]
+    pub fn html(mut self, html: Html) -> Message
+        ensures {
+            (result.html ≡ Some html) × (result.from ≡ self.from) × (result.to ≡ self.to) × (result.cc ≡ self.cc)
+            × (result.bcc ≡ self.bcc) × (result.reply_to ≡ self.reply_to) × (result.subject ≡ self.subject) × (result.text ≡ self.text)
+        }
+    {
         self.html = Some(html);
         self
     }
 
     /// One more person that it is for. Everybody sees everybody in `to` and
     /// `cc`, so send customers a message each.
-    pub fn also_to(mut self, to: Address) -> Message {
+    #[total]
+    pub fn also_to(mut self, to: Address) -> Message
+        ensures {
+            (result.to ≡ self.to ++ [ to ]) × (result.from ≡ self.from) × (result.cc ≡ self.cc) × (result.bcc ≡ self.bcc)
+            × (result.reply_to ≡ self.reply_to) × (result.subject ≡ self.subject) × (result.text ≡ self.text) × (result.html ≡ self.html)
+        }
+    {
         self.to.push(to);
         self
     }
 
     /// Send a copy to this address. All recipients can see it.
-    pub fn cc(mut self, to: Address) -> Message {
+    #[total]
+    pub fn cc(mut self, to: Address) -> Message
+        ensures {
+            (result.cc ≡ self.cc ++ [ to ]) × (result.from ≡ self.from) × (result.to ≡ self.to) × (result.bcc ≡ self.bcc)
+            × (result.reply_to ≡ self.reply_to) × (result.subject ≡ self.subject) × (result.text ≡ self.text) × (result.html ≡ self.html)
+        }
+    {
         self.cc.push(to);
         self
     }
 
     /// Send a copy to this address. The other recipients cannot see it.
-    pub fn bcc(mut self, to: Address) -> Message {
+    #[total]
+    pub fn bcc(mut self, to: Address) -> Message
+        ensures {
+            (result.bcc ≡ self.bcc ++ [ to ]) × (result.from ≡ self.from) × (result.to ≡ self.to) × (result.cc ≡ self.cc)
+            × (result.reply_to ≡ self.reply_to) × (result.subject ≡ self.subject) × (result.text ≡ self.text) × (result.html ≡ self.html)
+        }
+    {
         self.bcc.push(to);
         self
     }
 
     /// Where an answer goes, if not to the sender.
-    pub fn reply_to(mut self, to: Address) -> Message {
+    #[total]
+    pub fn reply_to(mut self, to: Address) -> Message
+        ensures {
+            (result.reply_to ≡ Some to) × (result.from ≡ self.from) × (result.to ≡ self.to) × (result.cc ≡ self.cc)
+            × (result.bcc ≡ self.bcc) × (result.subject ≡ self.subject) × (result.text ≡ self.text) × (result.html ≡ self.html)
+        }
+    {
         self.reply_to = Some(to);
         self
     }
 
     /// Who it is from.
+    #[total]
     pub fn sender(&self) -> &Address
         ensures { result.now ≡ self.now.from }
     {
@@ -91,6 +131,7 @@ impl Message {
     }
 
     /// What it is about.
+    #[total]
     pub fn subject(&self) -> &str
         ensures { result.now ≡ self.now.subject }
     {
@@ -98,6 +139,7 @@ impl Message {
     }
 
     /// The body in plain text.
+    #[total]
     pub fn text(&self) -> &str
         ensures { result.now ≡ self.now.text }
     {
@@ -105,7 +147,10 @@ impl Message {
     }
 
     /// The body with markup, if it has one.
-    pub fn markup(&self) -> Option<&Html> {
+    #[total]
+    pub fn markup(&self) -> Option<&Html>
+        ensures { elim self.now.html [ Some html ↦ elim result [ Some it ↦ it.now ≡ html | None ↦ ⊥ ] | None ↦ result ≡ None ] }
+    {
         self.html.as_ref()
     }
 
